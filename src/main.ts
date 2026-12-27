@@ -126,6 +126,11 @@ async function start(args: string[]): Promise<{ result?: object; text?: string }
   return command.start(await loadProject(values.directory), values, rest)
 }
 
+/** GitHub shows an `::error::` line on the run's page; line breaks in it are written like in a URL. */
+function escapeAnnotation(text: string): string {
+  return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+}
+
 async function main(args: string[]): Promise<number> {
   const json = args.includes('--json')
   try {
@@ -138,6 +143,7 @@ async function main(args: string[]): Promise<number> {
     const message = (error as Error).message
     if (json) console.log(JSON.stringify({ ok: false, failure, message }))
     else console.error(`\n${message}`)
+    if (process.env.GITHUB_ACTIONS === 'true') console.error(`::error title=ship ${args[0] ?? ''}::${escapeAnnotation(message)}`)
     return exitCodes[failure]
   }
 }

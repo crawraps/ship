@@ -6,7 +6,7 @@ import { base, projectDirectory, temporaryDirectory } from './helpers'
 const main = join(import.meta.dir, '../src/main.ts')
 
 async function ship(args: string[], directory: string) {
-  return run([main, ...args], { cwd: directory, env: { XDG_STATE_HOME: await temporaryDirectory() } })
+  return run([main, ...args], { cwd: directory, env: { XDG_STATE_HOME: await temporaryDirectory(), GITHUB_ACTIONS: '' } })
 }
 
 test('reports a missing ship.yaml as one JSON object', async () => {
@@ -27,6 +27,14 @@ test('exits with 1 when the check fails', async () => {
   const { status, stderr } = await ship(['check'], await projectDirectory(`${base}\ncheck: exit 7`))
   expect(status).toBe(1)
   expect(stderr).toContain('exit 7')
+})
+
+test('puts the reason on the page of a GitHub run', async () => {
+  const directory = await projectDirectory(`${base}\ncheck: exit 7 # 100%`)
+  const { stderr } = await run([main, 'check'], { cwd: directory, env: { GITHUB_ACTIONS: 'true' } })
+  expect(stderr).toContain('::error title=ship check::`exit 7 # 100%25` failed with code 7\n')
+  const invalid = await run([main, 'check'], { cwd: await projectDirectory('name: demo'), env: { GITHUB_ACTIONS: 'true' } })
+  expect(invalid.stderr).toMatch(/::error title=ship check::ship.yaml is not valid:%0A.*%0A/)
 })
 
 test('takes the project from --directory', async () => {
