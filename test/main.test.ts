@@ -30,9 +30,9 @@ test('exits with 1 when the check fails', async () => {
 })
 
 test('puts the reason on the page of a GitHub run', async () => {
-  const directory = await projectDirectory(`${base}\ncheck: exit 7 # 100%`)
+  const directory = await projectDirectory(`${base}\ncheck: sh -c 'exit 7' 100%`)
   const { stderr } = await run([main, 'check'], { cwd: directory, env: { GITHUB_ACTIONS: 'true' } })
-  expect(stderr).toContain('::error title=ship check::`exit 7 # 100%25` failed with code 7\n')
+  expect(stderr).toContain("::error title=ship check::`sh -c 'exit 7' 100%25` failed with code 7\n")
   const invalid = await run([main, 'check'], { cwd: await projectDirectory('name: demo'), env: { GITHUB_ACTIONS: 'true' } })
   expect(invalid.stderr).toMatch(/::error title=ship check::ship.yaml is not valid:%0A.*%0A/)
 })
