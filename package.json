@@ -1,0 +1,28 @@
+{
+  "name": "ship",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Checks, builds and starts a project described by one ship.yaml",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "bin": {
+    "ship": "src/main.ts"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test test/*.test.ts",
+    "test:docker": "bun test test/docker",
+    "check": "bun run lint && bun run typecheck && bun run test"
+  },
+  "dependencies": {
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}
