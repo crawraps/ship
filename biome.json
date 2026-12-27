@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/*.md", "!node_modules"]
+    "includes": ["**", "!**/*.md", "!**/*.yaml", "!node_modules"]
   },
   "formatter": {
     "enabled": true,

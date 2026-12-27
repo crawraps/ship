@@ -8,7 +8,7 @@ services:
   api:
     target: api
     port: 3000
-    public: [ /api ]
+    public: [/api]
     health: bun healthcheck.ts
     storage: { files: /data/files }
     env:
@@ -20,10 +20,10 @@ services:
   web:
     target: web
     port: 8080
-    public: [ / ]
+    public: [/]
     health: wget -q -O /dev/null http://127.0.0.1:8080/
 
-health: [ /, /api/health ]
+health: [/, /api/health]
 
 env:
   ENVIRONMENT: ${environment}
