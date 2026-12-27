@@ -1,0 +1,8 @@
+# For ci.yaml: a project that pins an older Bun and configures it in ways ship must not pick up.
+name: ship-older-bun
+kind: service
+domain: ship-older-bun.example.com
+check: test "$(bun --version)" = 1.3.5 && test -z "$FROM_ENV_FILE"
+services:
+  web: { port: 8080, public: [/], health: "wget -q -O /dev/null http://127.0.0.1:8080/" }
+health: [/]

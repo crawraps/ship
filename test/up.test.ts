@@ -24,7 +24,7 @@ beforeEach(async () => {
 })
 
 /** Docker as `ship` sees it: what each command ends with, and what `ps` says about the containers. */
-function docker({ containers = everyoneHealthy, build = 0, start = 0, daemon = 0, stderr = '' } = {}) {
+function docker({ containers = everyoneHealthy, build = 0, start = 0, daemon = 0, list = 0, stderr = '' } = {}) {
   const commands: string[][] = []
   const run = async (command: string[]): Promise<RunResult> => {
     commands.push(command)
@@ -32,7 +32,7 @@ function docker({ containers = everyoneHealthy, build = 0, start = 0, daemon = 0
     if (command.includes('bake')) return done(build)
     if (command.includes('info')) return done(daemon)
     if (command.includes('up')) return done(start)
-    if (command.includes('ps')) return done(0, containers.map(container => JSON.stringify(container)).join('\n'))
+    if (command.includes('ps')) return done(list, containers.map(container => JSON.stringify(container)).join('\n'))
     if (command.includes('logs')) return done(0, 'last words')
     if (command.includes('inspect')) return done(0, 'wget: not found\n')
     return done()
@@ -51,9 +51,13 @@ function site(...statuses: number[]) {
   return { requested, fetch }
 }
 
-async function start(run: ReturnType<typeof docker>['run'], fetch: ReturnType<typeof site>['fetch'], extra: { build?: boolean; patienceMs?: number } = {}) {
+async function start(
+  run: ReturnType<typeof docker>['run'],
+  fetch: ReturnType<typeof site>['fetch'],
+  extra: { build?: boolean; patienceMs?: number; log?: (line: string) => void } = {},
+) {
   const project = await loadProject(await projectDirectory(base))
-  return up(project, { ...options, build: extra.build ?? true }, { run, fetch, log: () => {}, patienceMs: extra.patienceMs ?? 0 })
+  return up(project, { ...options, build: extra.build ?? true }, { run, fetch, log: extra.log ?? (() => {}), patienceMs: extra.patienceMs ?? 0 })
 }
 
 describe('up', () => {
@@ -81,6 +85,13 @@ describe('up', () => {
     await start(docker().run, fetch, { patienceMs: 5000 })
     expect(requested).toHaveLength(2)
   })
+})
+
+test('a failed up points to the containers it leaves', async () => {
+  const lines: string[] = []
+  await failureOf(start(docker().run, site(500).fetch, { log: line => lines.push(line) }))
+  expect(lines.at(-1)).toContain('ship logs')
+  expect(lines.at(-1)).toContain('ship down')
 })
 
 describe("up blames the project's", () => {
@@ -123,6 +134,12 @@ describe("up blames the project's", () => {
     expect(await blame(docker().run, site(status).fetch)).toContain(`/api/health answered ${status}`)
   })
 
+  test('path that fails, with the last output of the service behind it', async () => {
+    const { commands, run } = docker()
+    expect(await blame(run, site(500).fetch)).toContain('Last output of api:\nlast words')
+    expect(commands.find(command => command.includes('logs'))?.at(-1)).toBe('api')
+  })
+
   test('path that does not answer', async () => {
     const message = await blame(docker().run, async () => {
       throw new Error('ConnectionRefused')
@@ -149,6 +166,14 @@ describe('up blames the system', () => {
       { Service: 'gateway', State: 'created', Health: '', ExitCode: 0 },
     ]
     expect(await blame(docker({ start: 1, containers, stderr: 'port is already allocated' }).run)).toContain('port is already allocated')
+  })
+
+  test('for containers it cannot list', async () => {
+    expect(await blame(docker({ list: 1, containers: [], stderr: 'lost the daemon' }).run)).toContain('lost the daemon')
+  })
+
+  test('for a container that is gone after the start', async () => {
+    expect(await blame(docker({ containers: [healthy('postgres'), healthy('gateway')] }).run)).toContain('api')
   })
 
   test('for a database that does not start', async () => {

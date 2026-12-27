@@ -36,4 +36,10 @@ jobs:
     uses: ./.github/workflows/ship.yaml
     with:
       directory: example
-    secrets: inherit
+
+  # A project with an older Bun and settings that would break ship if it read them. Not on main, where its image would be published.
+  older-bun:
+    if: github.ref_name != 'main'
+    uses: ./.github/workflows/ship.yaml
+    with:
+      directory: test/workflow/older-bun

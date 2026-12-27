@@ -24,24 +24,38 @@ export async function wasStarted(directory: string): Promise<boolean> {
   )
 }
 
-/** What is wrong with the containers, or `null` when all of them are healthy. */
+/** After a complete start: throws unless every container is there and healthy. */
+export async function expectHealthy(project: Project, compose: string[], run: Run): Promise<void> {
+  const failure = await findFailure(project, compose, run)
+  if (failure) throw failure
+  const healthy = (await listContainers(compose, run)).filter(isHealthy).map(container => container.Service)
+  const missing = [...project.services.map(service => service.name), 'gateway', ...(project.postgres === null ? [] : ['postgres'])].filter(name => !healthy.includes(name))
+  if (missing.length > 0) throw new ShipError('system', `No longer running: ${missing.join(', ')}`)
+}
+
+/** The container to blame for a start that did not complete, or `null` when it is none of them. */
 export async function findFailure(project: Project, compose: string[], run: Run): Promise<ShipError | null> {
-  const { stdout } = await run([...compose, 'ps', '--all', '--format', 'json'])
-  const containers = stdout
-    .split('\n')
-    .filter(Boolean)
-    .map(line => JSON.parse(line) as Container)
+  const containers = await listContainers(compose, run)
   const ours = containers.filter(container => project.services.some(service => service.name === container.Service))
   const others = containers.filter(container => !ours.includes(container))
 
   const broken = others.find(hasFailed)
-  if (broken) return new ShipError('system', `${describe(broken)}\n${await lastOutput(broken, compose, run)}`)
+  if (broken) return new ShipError('system', `${describe(broken)}\n${await lastOutput(broken.Service, compose, run)}`)
   // A container that was only created waits for one that failed, so it is never to blame. One that still starts is, unless something of ours stopped the start.
   const failed = ours.find(hasFailed)
   if (failed) return projectFailure(project, failed, compose, run)
   if (others.some(container => !isHealthy(container))) return null
   const late = ours.find(container => container.State === 'running' && !isHealthy(container))
   return late ? projectFailure(project, late, compose, run) : null
+}
+
+async function listContainers(compose: string[], run: Run): Promise<Container[]> {
+  const { status, stdout, stderr } = await run([...compose, 'ps', '--all', '--format', 'json'])
+  if (status !== 0) throw new ShipError('system', `Docker Compose could not list the containers:\n${stderr.trim()}`)
+  return stdout
+    .split('\n')
+    .filter(Boolean)
+    .map(line => JSON.parse(line) as Container)
 }
 
 function isHealthy(container: Container): boolean {
@@ -64,10 +78,10 @@ async function projectFailure(project: Project, container: Container, compose: s
     parts.push(`Its health command: ${project.services.find(service => service.name === container.Service)?.health}`)
     if (said) parts.push(`It said: ${said}`)
   }
-  return new ShipError('project', [...parts, await lastOutput(container, compose, run)].join('\n'))
+  return new ShipError('project', [...parts, await lastOutput(container.Service, compose, run)].join('\n'))
 }
 
-async function lastOutput(container: Container, compose: string[], run: Run): Promise<string> {
-  const { stdout, stderr } = await run([...compose, 'logs', '--no-color', '--tail', '50', container.Service])
-  return `Its last output:\n${(stdout + stderr).trim() || '(none)'}`
+export async function lastOutput(service: string, compose: string[], run: Run): Promise<string> {
+  const { stdout, stderr } = await run([...compose, 'logs', '--no-color', '--tail', '50', service])
+  return `Last output of ${service}:\n${(stdout + stderr).trim() || '(none)'}`
 }

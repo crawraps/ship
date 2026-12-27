@@ -10,6 +10,7 @@ const main = join(import.meta.dir, '../../src/main.ts')
 const url = 'http://localhost:8090'
 
 interface Example {
+  directory: string
   name: string
   state: string
   ship: (...args: string[]) => ReturnType<typeof run>
@@ -32,7 +33,7 @@ async function example(replacements: Record<string, string> = {}): Promise<Examp
   }
   await writeFile(join(directory, 'ship.yaml'), yaml)
   const state = await temporaryDirectory()
-  const copy = { name, state, ship: (...args: string[]) => run([main, ...args], { cwd: directory, env: { XDG_STATE_HOME: state, GITHUB_SHA: 'abc' }, show: 'stderr' }) }
+  const copy = { directory, name, state, ship: (...args: string[]) => run([main, ...args], { cwd: directory, env: { XDG_STATE_HOME: state, GITHUB_SHA: 'abc' }, show: 'stderr' }) }
   started.push(copy)
   return copy
 }
@@ -77,6 +78,17 @@ test('names a public path that is missing', async () => {
   const { status, stderr } = await up(await example({ 'health: [/, /api/health]': 'health: [/, /api/nope]' }))
   expect(status).toBe(1)
   expect(stderr).toContain('/api/nope answered 404')
+  expect(stderr).toContain('Last output of api:')
+})
+
+test('follows a route that changed since the last start', async () => {
+  const copy = await example()
+  expect((await up(copy)).status).toBe(0)
+  const file = join(copy.directory, 'ship.yaml')
+  await writeFile(file, (await readFile(file, 'utf8')).replace('public: [/api]', 'public: [/api, /new]'))
+  expect((await up(copy, '--no-build')).status).toBe(0)
+  // The API's own 404, not the web server's page
+  expect(await (await fetch(`${url}/new`)).text()).toBe('Not found')
 })
 
 test('starts on a database that is newer than the version', async () => {

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { run } from '../src/run'
 import { base, projectDirectory, temporaryDirectory } from './helpers'
@@ -42,6 +43,15 @@ test('takes the project from --directory', async () => {
   const { status, stdout } = await ship(['bake', '--directory', directory, '--registry', 'ghcr.io/owner', '--tag', 'abc'], await temporaryDirectory())
   expect(status).toBe(0)
   expect((await Bun.file(stdout.trim()).json()).target.api.tags).toEqual(['ghcr.io/owner/demo-api:abc'])
+})
+
+test("is not affected by the project's settings for Bun", async () => {
+  const directory = await projectDirectory(`${base}\ncheck: echo "[$FROM_ENV_FILE]"`)
+  await writeFile(join(directory, 'bunfig.toml'), 'preload = ["not-installed"]')
+  await writeFile(join(directory, '.env'), 'FROM_ENV_FILE=production')
+  const { status, stderr } = await ship(['check'], directory)
+  expect(status).toBe(0)
+  expect(stderr).toContain('[]')
 })
 
 test('lists the commands for an unknown one', async () => {

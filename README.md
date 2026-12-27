@@ -91,7 +91,6 @@ permissions:
 jobs:
   ship:
     uses: crawraps/ship/.github/workflows/ship.yaml@v1
-    secrets: inherit
 ```
 
 It runs the checks, builds the images and starts the project from them. On a push to the default branch it then puts those same images into the GitHub Container Registry, tagged with the commit. The checks use the Bun version from `packageManager` and the Node version from `engines` in `package.json`.

@@ -4,7 +4,7 @@ import { ShipError } from '../errors'
 import type { Project } from '../project/schema'
 import type { Run } from '../run'
 import { composeFile } from './compose'
-import { composeCommand, findFailure, wasStarted } from './containers'
+import { composeCommand, expectHealthy, findFailure, lastOutput, wasStarted } from './containers'
 import { bakeFile, type ImageOptions } from './images'
 import { localSecrets, stateDirectory } from './state'
 
@@ -33,17 +33,38 @@ export async function up(project: Project, options: UpOptions, { run, fetch, log
 
   await writeFile(join(directory, 'compose.json'), JSON.stringify(composeFile(project, { ...options, secrets }), null, 2), { mode: 0o600 })
   const compose = composeCommand(project, directory)
-  log(`Starting ${project.services.map(service => service.name).join(', ')}`)
-  const started = await run([...compose, 'up', '--detach', '--wait', '--wait-timeout', '300', '--remove-orphans'], { show: 'stderr' })
-  if (started.status !== 0) throw (await findFailure(project, compose, run)) ?? new ShipError('system', `Docker Compose could not start the project:\n${started.stderr.trim()}`)
-
   const url = `http://localhost:${options.port}`
-  const problems = (await Promise.all(project.health.map(path => requestPath(url, path, fetch, patienceMs)))).filter(problem => problem !== null)
-  // A service that stopped since it was healthy explains more than the path it left unanswered.
-  const failure = await findFailure(project, compose, run)
-  if (failure) throw failure
-  if (problems.length > 0) throw new ShipError('project', problems.join('\n'))
+  try {
+    log(`Starting ${project.services.map(service => service.name).join(', ')}`)
+    await start(project, compose, run)
+    await requestPaths(project, url, compose, { run, fetch, patienceMs })
+  } catch (error) {
+    log('\nThe containers are left as they are: `ship logs` prints what they wrote, `ship down` removes them.')
+    throw error
+  }
   return { url, services: project.services.map(service => service.name) }
+}
+
+async function start(project: Project, compose: string[], run: Run): Promise<void> {
+  const { status, stderr } = await run([...compose, 'up', '--detach', '--wait', '--wait-timeout', '300', '--remove-orphans'], { show: 'stderr' })
+  if (status !== 0) throw (await findFailure(project, compose, run)) ?? new ShipError('system', `Docker Compose could not start the project:\n${stderr.trim()}`)
+}
+
+async function requestPaths(project: Project, url: string, compose: string[], { run, fetch, patienceMs }: Omit<Tools, 'log'>): Promise<void> {
+  const answers = await Promise.all(project.health.map(async path => ({ path, problem: await requestPath(url, path, fetch, patienceMs) })))
+  // A service that stopped since it was healthy explains more than the path it left unanswered.
+  await expectHealthy(project, compose, run)
+  const failed = answers.filter(answer => answer.problem !== null)
+  if (failed.length === 0) return
+  const services = new Set(failed.map(({ path }) => serviceOf(project, path)).filter(name => name !== null))
+  const outputs = await Promise.all([...services].map(name => lastOutput(name, compose, run)))
+  throw new ShipError('project', [...failed.map(answer => answer.problem), ...outputs].join('\n'))
+}
+
+/** The service the gateway sends a path to: the one with the longest matching prefix. */
+function serviceOf(project: Project, path: string): string | null {
+  const matches = project.services.flatMap(({ name, public: prefixes }) => prefixes.filter(prefix => path.startsWith(prefix)).map(prefix => ({ name, prefix })))
+  return matches.sort((a, b) => b.prefix.length - a.prefix.length)[0]?.name ?? null
 }
 
 /** Stops the project. `data` also removes its volumes and generated secrets, which belong together: a database keeps what was encrypted with them. */

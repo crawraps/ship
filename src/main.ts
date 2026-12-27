@@ -1,4 +1,5 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file --config=/dev/null
+// Bun would otherwise load the bunfig.toml and .env of the project ship runs in, into ship and every command it starts.
 import { parseArgs } from 'node:util'
 import { check } from './check'
 import { type Failure, ShipError } from './errors'

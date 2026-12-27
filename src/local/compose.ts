@@ -13,6 +13,7 @@ export interface ComposeService {
   pull_policy?: 'never'
   restart: 'no'
   command?: string[]
+  labels?: Record<string, string>
   environment?: Record<string, string>
   ports?: string[]
   volumes?: string[]
@@ -41,14 +42,15 @@ export function composeFile(project: Project, options: ComposeOptions): ComposeF
     secrets: options.secrets,
   }
   const storages = new Set(project.services.flatMap(service => Object.keys(service.storage)))
+  const content = JSON.stringify(routes(project), null, 2)
   const file: ComposeFile = {
     services: {
       ...(project.postgres !== null && { postgres: postgresService(project.postgres) }),
       ...Object.fromEntries(project.services.map((service, index) => [service.name, projectService(project, index, values, options)])),
-      gateway: gatewayService(options.port),
+      gateway: gatewayService(options.port, content),
     },
     volumes: Object.fromEntries([...[...storages].map(name => [storageVolume(name), {}]), ...(project.postgres === null ? [] : [['postgres', {}]])]),
-    configs: { routes: { content: JSON.stringify(routes(project), null, 2) } },
+    configs: { routes: { content } },
   }
   return escapeDollars(file) as ComposeFile
 }
@@ -80,12 +82,14 @@ function postgresService(version: number): ComposeService {
 }
 
 /** Traefik answers its own health check on port 8080 of the container, which is not published. */
-function gatewayService(port: number): ComposeService {
+function gatewayService(port: number, content: string): ComposeService {
   return {
     image: gatewayImage,
     restart: 'no',
     command: ['--entrypoints.web.address=:80', '--providers.file.filename=/etc/traefik/routes.yaml', '--ping=true'],
     ports: [`127.0.0.1:${port}:80`],
+    // Compose does not notice that the content of a config changed, but it does notice a label.
+    labels: { 'ship.routes': new Bun.CryptoHasher('sha256').update(content).digest('hex') },
     configs: [{ source: 'routes', target: '/etc/traefik/routes.yaml' }],
     healthcheck: healthcheck(['CMD', 'traefik', 'healthcheck', '--ping']),
   }

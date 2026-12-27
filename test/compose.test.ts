@@ -81,6 +81,14 @@ describe('the gateway', () => {
     expect(http.services).toEqual({ api: { loadBalancer: { servers: [{ url: 'http://api:3000' }] } } })
   })
 
+  // Compose does not recreate a container when the content of its config changes.
+  test('is recreated when a route changes, and only then', async () => {
+    const labels = async (yaml: string) => (await compose(yaml)).services.gateway?.labels
+    expect(await labels(base)).toEqual((await labels(base.replace('KEY:', 'OTHER: "1", KEY:')))!)
+    expect(await labels(base)).not.toEqual((await labels(base.replace('[/api]', '[/api, /new]')))!)
+    expect(await labels(base)).not.toEqual((await labels(base.replace('port: 3000', 'port: 3001')))!)
+  })
+
   test('leaves out services without public paths', async () => {
     const { http } = JSON.parse((await compose(shared)).configs.routes.content)
     expect(Object.keys(http.services)).toEqual(['api'])
