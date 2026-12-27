@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ship example</title>
+  </head>
+  <body>
+    <h1>It runs</h1>
+    <p id="release"></p>
+    <script type="module">
+      const { environment, release } = await (await fetch('/api/health')).json()
+      document.querySelector('#release').textContent = `${environment}, ${release}`
+    </script>
+  </body>
+</html>

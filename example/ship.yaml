@@ -1,0 +1,33 @@
+# A small project with everything ship knows: an API with a database, storage and secrets, and a web page.
+name: ship-example
+kind: service
+domain: ship-example.example.com
+postgres: 17
+
+services:
+  api:
+    target: api
+    port: 3000
+    public: [ /api ]
+    health: bun healthcheck.ts
+    storage: { files: /data/files }
+    env:
+      DATABASE_URL: ${postgres.url}
+      TOKEN: ${secrets.TOKEN}
+      ECHO: "nothing"
+      # `start` stops the service at its start, `health` makes it answer 500: for trying what a broken version does.
+      FAIL: ""
+  web:
+    target: web
+    port: 8080
+    public: [ / ]
+    health: wget -q -O /dev/null http://127.0.0.1:8080/
+
+health: [ /, /api/health ]
+
+env:
+  ENVIRONMENT: ${environment}
+  RELEASE: ${release}
+
+secrets:
+  TOKEN: { generate: random }
